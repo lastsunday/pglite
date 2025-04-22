@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+  <head>
+    <title>PGlite Worker Example</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./utils.js"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "@electric-sql/pglite/worker": "../dist/worker/index.js"
+        }
+      }
+    </script>
+  </head>
+<body>
+<h1>PGlite OPFS PG Dump Example</h1>
+<div class="script-plus-log">
+<div class="scripts">
+<h2>Worker Thread - <code>opfs-worker-pg-dump.js</code></h2>
+<div class="script" rel="./opfs-worker-pg-dump.js"></div>
+<h2>Main Thread</h2>
+<script type="module">
+import { PGliteWorker } from "@electric-sql/pglite/worker";
+
+const pg = new PGliteWorker(
+  new Worker(new URL("./opfs-worker-pg-dump.js", import.meta.url), {
+    type: "module",
+  })
+);
+
+</script>
+</div>
+<div id="log"></div>
+</div>
+</body>
+</html>
