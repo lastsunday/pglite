@@ -1,18 +1,138 @@
 # @electric-sql/pglite-sync
 
-## 1.0.0-next.1
+## 0.4.0
+
+### Minor Changes
+
+- 408500c: Allow passing in onError to 'syncShapesToTables'
 
 ### Patch Changes
 
-- Updated dependencies [0033bc7]
-  - @electric-sql/pglite@0.3.0-next.1
+- Updated dependencies [8785034]
+- Updated dependencies [90cfee8]
+  - @electric-sql/pglite@0.3.14
 
-## 1.0.0-next.0
+## 0.3.17
 
 ### Patch Changes
 
+- Updated dependencies [ad3d0d8]
+  - @electric-sql/pglite@0.3.13
+
+## 0.3.16
+
+### Patch Changes
+
+- Updated dependencies [ce0e74e]
+  - @electric-sql/pglite@0.3.12
+
+## 0.3.15
+
+### Patch Changes
+
+- Updated dependencies [9a104b9]
+  - @electric-sql/pglite@0.3.11
+
+## 0.3.14
+
+### Patch Changes
+
+- Updated dependencies [ad765ed]
+  - @electric-sql/pglite@0.3.10
+
+## 0.3.13
+
+### Patch Changes
+
+- Updated dependencies [e40ccad]
+  - @electric-sql/pglite@0.3.9
+
+## 0.3.12
+
+### Patch Changes
+
+- da3cdf3: bump the version of the electric client used by the sync plugin
+
+## 0.3.11
+
+### Patch Changes
+
+- Updated dependencies [f12a582]
+- Updated dependencies [bd263aa]
+  - @electric-sql/pglite@0.3.8
+
+## 0.3.10
+
+### Patch Changes
+
+- Updated dependencies [0936962]
+  - @electric-sql/pglite@0.3.7
+
+## 0.3.9
+
+### Patch Changes
+
+- Updated dependencies [6898469]
+- Updated dependencies [469be18]
+- Updated dependencies [64e33c7]
+  - @electric-sql/pglite@0.3.6
+
+## 0.3.8
+
+### Patch Changes
+
+- Updated dependencies [6653899]
+- Updated dependencies [5f007fc]
+  - @electric-sql/pglite@0.3.5
+
+## 0.3.7
+
+### Patch Changes
+
+- 38a55d0: fix cjs/esm misconfigurations
+- Updated dependencies [1fcaa3e]
+- Updated dependencies [38a55d0]
+- Updated dependencies [aac7003]
+- Updated dependencies [8ca254d]
+  - @electric-sql/pglite@0.3.4
+
+## 0.3.6
+
+### Patch Changes
+
+- Updated dependencies [ea2c7c7]
+  - @electric-sql/pglite@0.3.3
+
+## 0.3.5
+
+### Patch Changes
+
+- 0655bff: batch inserts by by a max query size of 50mb
+
+## 0.3.4
+
+### Patch Changes
+
+- Updated dependencies [e2c654b]
+  - @electric-sql/pglite@0.3.2
+
+## 0.3.3
+
+### Patch Changes
+
+- ad27e7c: Improve insert management for pglite-sync
+- Updated dependencies [713364e]
+  - @electric-sql/pglite@0.3.1
+
+## 0.3.2
+
+### Patch Changes
+
+- 317fd36: Specify a peer dependency range on @electric-sql/pglite
 - Updated dependencies [97e52f7]
-  - @electric-sql/pglite@0.3.0-next.0
+- Updated dependencies [4356024]
+- Updated dependencies [0033bc7]
+  - @electric-sql/pglite@0.3.0
 
 ## 0.3.1
 

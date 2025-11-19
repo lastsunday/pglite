@@ -1,6 +1,6 @@
 {
   "name": "@electric-sql/pglite-repl",
-  "version": "1.0.0-next.1",
+  "version": "0.2.32",
   "author": "Electric DB Limited",
   "homepage": "https://pglite.dev",
   "license": "Apache-2.0",
@@ -19,15 +19,22 @@
     "dist-webcomponent"
   ],
   "module": "dist/Repl.js",
+  "types": "dist/Repl.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/Repl.js"
+      "import": {
+        "types": "./dist/Repl.d.ts",
+        "default": "./dist/Repl.js"
+      }
     },
     "./webcomponent": {
-      "import": "./dist-webcomponent/Repl.js"
+      "import": {
+        "default": "./dist-webcomponent/Repl.js"
+      }
     }
   },
   "scripts": {
+    "check:exports": "attw . --pack --profile esm-only",
     "dev": "vite",
     "build:react": "tsc && vite build",
     "build:webcomp": "vite build --config vite.webcomp.config.ts",
@@ -44,7 +51,7 @@
     "@codemirror/lang-sql": "^6.8.0",
     "@codemirror/language": "^6.10.3",
     "@codemirror/view": "^6.34.1",
-    "@electric-sql/pglite-react": "workspace:^",
+    "@electric-sql/pglite-react": "workspace:*",
     "@uiw/codemirror-theme-github": "4.23.5",
     "@uiw/codemirror-theme-xcode": "4.23.5",
     "@uiw/codemirror-themes": "4.23.5",
@@ -54,7 +61,7 @@
     "react-dom": "^19.0.0"
   },
   "peerDependencies": {
-    "@electric-sql/pglite": "workspace:^"
+    "@electric-sql/pglite": "workspace:0.3.14"
   },
   "peerDependenciesMeta": {
     "@electric-sql/pglite": {
@@ -62,7 +69,8 @@
     }
   },
   "devDependencies": {
-    "@electric-sql/pglite": "workspace:^",
+    "@arethetypeswrong/cli": "^0.18.1",
+    "@electric-sql/pglite": "workspace:*",
     "@types/node": "^20.16.11",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",

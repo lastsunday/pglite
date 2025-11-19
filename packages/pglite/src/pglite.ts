@@ -17,6 +17,7 @@ import type {
   PGliteInterface,
   PGliteInterfaceExtensions,
   PGliteOptions,
+  Transaction,
 } from './interface.js'
 import PostgresModFactory, { type PostgresMod } from './postgresMod.js'
 import {
@@ -73,6 +74,30 @@ export class PGlite
 
   #notifyListeners = new Map<string, Set<(payload: string) => void>>()
   #globalNotifyListeners = new Set<(channel: string, payload: string) => void>()
+
+  // receive data from wasm
+  #pglite_write: number = -1
+
+  #currentResults: BackendMessage[] = []
+  #currentThrowOnError: boolean = false
+  #currentOnNotice: ((notice: NoticeMessage) => void) | undefined
+
+  // send data to wasm
+  #pglite_read: number = -1
+  // buffer that holds the data to be sent to wasm
+  #outputData: any = []
+  // read index in the buffer
+  #readOffset: number = 0
+  #currentDatabaseError: DatabaseError | null = null
+
+  #keepRawResponse: boolean = true
+  // these are needed for point 2 above
+  static readonly DEFAULT_RECV_BUF_SIZE: number = 1 * 1024 * 1024 // 1MB default
+  static readonly MAX_BUFFER_SIZE: number = Math.pow(2, 30)
+  // buffer that holds data received from wasm
+  #inputData = new Uint8Array(0)
+  // write index in the buffer
+  #writeOffset: number = 0
 
   /**
    * Create a new PGlite instance
@@ -361,6 +386,68 @@ export class PGlite
     // Load the database engine
     this.mod = await PostgresModFactory(emscriptenOpts)
 
+    // set the write callback
+    this.#pglite_write = this.mod.addFunction((ptr: any, length: number) => {
+      let bytes
+      try {
+        bytes = this.mod!.HEAPU8.subarray(ptr, ptr + length)
+      } catch (e: any) {
+        console.error('error', e)
+        throw e
+      }
+      this.#protocolParser.parse(bytes, (msg) => {
+        this.#parse(msg)
+      })
+      if (this.#keepRawResponse) {
+        const copied = bytes.slice()
+
+        let requiredSize = this.#writeOffset + copied.length
+
+        if (requiredSize > this.#inputData.length) {
+          const newSize =
+            this.#inputData.length +
+            (this.#inputData.length >> 1) +
+            requiredSize
+          if (requiredSize > PGlite.MAX_BUFFER_SIZE) {
+            requiredSize = PGlite.MAX_BUFFER_SIZE
+          }
+          const newBuffer = new Uint8Array(newSize)
+          newBuffer.set(this.#inputData.subarray(0, this.#writeOffset))
+          this.#inputData = newBuffer
+        }
+
+        this.#inputData.set(copied, this.#writeOffset)
+        this.#writeOffset += copied.length
+
+        return this.#inputData.length
+      }
+      return length
+    }, 'iii')
+
+    // set the read callback
+    this.#pglite_read = this.mod.addFunction((ptr: any, max_length: number) => {
+      // copy current data to wasm buffer
+      let length = this.#outputData.length - this.#readOffset
+      if (length > max_length) {
+        length = max_length
+      }
+      try {
+        this.mod!.HEAP8.set(
+          (this.#outputData as Uint8Array).subarray(
+            this.#readOffset,
+            this.#readOffset + length,
+          ),
+          ptr,
+        )
+        this.#readOffset += length
+      } catch (e) {
+        console.log(e)
+      }
+      return length
+    }, 'iii')
+
+    this.mod._set_read_write_cbs(this.#pglite_read, this.#pglite_write)
+
     // Sync the filesystem from any previous store
     await this.fs!.initialSyncFs()
 
@@ -489,6 +576,8 @@ export class PGlite
     try {
       await this.execProtocol(serialize.end())
       this.mod!._pgl_shutdown()
+      this.mod!.removeFunction(this.#pglite_read)
+      this.mod!.removeFunction(this.#pglite_write)
     } catch (e) {
       const err = e as { name: string; status: number }
       if (err.name === 'ExitStatus' && err.status === 0) {
@@ -567,16 +656,28 @@ export class PGlite
    * @returns The direct message data response produced by Postgres
    */
   execProtocolRawSync(message: Uint8Array) {
-    const msg_len = message.length
     const mod = this.mod!
-    mod._use_wire(1)
-    mod._interactive_write(msg_len)
-    mod.HEAPU8.set(message, 1)
-    mod._interactive_one()
-    const msg_start = msg_len + 2
-    const msg_end = msg_start + mod._interactive_read()
-    const data = mod.HEAPU8.subarray(msg_start, msg_end)
-    return data
+
+    this.#readOffset = 0
+    this.#writeOffset = 0
+    this.#outputData = message
+
+    if (
+      this.#keepRawResponse &&
+      this.#inputData.length !== PGlite.DEFAULT_RECV_BUF_SIZE
+    ) {
+      // the previous call might have increased the size of the buffer so reset it to its default
+      this.#inputData = new Uint8Array(PGlite.DEFAULT_RECV_BUF_SIZE)
+    }
+
+    // execute the message
+    mod._interactive_one(message.length, message[0])
+
+    this.#outputData = []
+
+    if (this.#keepRawResponse && this.#writeOffset)
+      return this.#inputData.subarray(0, this.#writeOffset)
+    return new Uint8Array(0)
   }
 
   /**
@@ -594,29 +695,10 @@ export class PGlite
     message: Uint8Array,
     { syncToFs = true }: ExecProtocolOptions = {},
   ) {
-    const msg_len = message.length
-    const mod = this.mod!
-
-    // >0 set buffer content type to wire protocol
-    mod._use_wire(1)
-    // set buffer size so answer will be at size+0x2 pointer addr
-    mod._interactive_write(msg_len)
-
-    // copy whole buffer at addr 0x1
-    mod.HEAPU8.set(message, 1)
-
-    // execute the message
-    mod._interactive_one()
-
-    // Read responses from the buffer
-    const msg_start = msg_len + 2
-    const msg_end = msg_start + mod._interactive_read()
-    const data = mod.HEAPU8.subarray(msg_start, msg_end)
-
+    const data = this.execProtocolRawSync(message)
     if (syncToFs) {
       await this.syncToFs()
     }
-
     return data
   }
 
@@ -633,14 +715,72 @@ export class PGlite
       onNotice,
     }: ExecProtocolOptions = {},
   ): Promise<ExecProtocolResult> {
-    const data = await this.execProtocolRaw(message, { syncToFs })
-    const results: BackendMessage[] = []
+    this.#currentThrowOnError = throwOnError
+    this.#currentOnNotice = onNotice
+    this.#currentResults = []
+    this.#currentDatabaseError = null
 
-    this.#protocolParser.parse(data, (msg) => {
+    const data = await this.execProtocolRaw(message, { syncToFs })
+
+    const databaseError = this.#currentDatabaseError
+    this.#currentThrowOnError = false
+    this.#currentOnNotice = undefined
+    this.#currentDatabaseError = null
+    const result = { messages: this.#currentResults, data }
+    this.#currentResults = []
+
+    if (throwOnError && databaseError) {
+      this.#protocolParser = new ProtocolParser() // Reset the parser
+      throw databaseError
+    }
+
+    return result
+  }
+
+  /**
+   * Execute a postgres wire protocol message
+   * @param message The postgres wire protocol message to execute
+   * @returns The parsed results of the query
+   */
+  async execProtocolStream(
+    message: Uint8Array,
+    { syncToFs, throwOnError = true, onNotice }: ExecProtocolOptions = {},
+  ): Promise<BackendMessage[]> {
+    this.#currentThrowOnError = throwOnError
+    this.#currentOnNotice = onNotice
+    this.#currentResults = []
+    this.#currentDatabaseError = null
+
+    this.#keepRawResponse = false
+
+    await this.execProtocolRaw(message, { syncToFs })
+
+    this.#keepRawResponse = true
+
+    const databaseError = this.#currentDatabaseError
+    this.#currentThrowOnError = false
+    this.#currentOnNotice = undefined
+    this.#currentDatabaseError = null
+    const result = this.#currentResults
+    this.#currentResults = []
+
+    if (throwOnError && databaseError) {
+      this.#protocolParser = new ProtocolParser() // Reset the parser
+      throw databaseError
+    }
+
+    return result
+  }
+
+  #parse(msg: BackendMessage) {
+    // keep the existing logic of throwing the first db exception
+    // as soon as there is a db error, we're not interested in the remaining data
+    // but since the parser is plugged into the pglite_write callback, we can't just throw
+    // and need to ack the messages received from the db
+    if (!this.#currentDatabaseError) {
       if (msg instanceof DatabaseError) {
-        this.#protocolParser = new ProtocolParser() // Reset the parser
-        if (throwOnError) {
-          throw msg
+        if (this.#currentThrowOnError) {
+          this.#currentDatabaseError = msg
         }
         // TODO: Do we want to wrap the error in a custom error?
       } else if (msg instanceof NoticeMessage) {
@@ -648,8 +788,8 @@ export class PGlite
           // Notice messages are warnings, we should log them
           console.warn(msg)
         }
-        if (onNotice) {
-          onNotice(msg)
+        if (this.#currentOnNotice) {
+          this.#currentOnNotice(msg)
         }
       } else if (msg instanceof CommandCompleteMessage) {
         // Keep track of the transaction state
@@ -676,10 +816,8 @@ export class PGlite
           queueMicrotask(() => cb(msg.channel, msg.payload))
         })
       }
-      results.push(msg)
-    })
-
-    return { messages: results, data }
+      this.#currentResults.push(msg)
+    }
   }
 
   /**
@@ -728,18 +866,27 @@ export class PGlite
    * @param channel The channel to listen on
    * @param callback The callback to call when a notification is received
    */
-  async listen(channel: string, callback: (payload: string) => void) {
-    return this._runExclusiveListen(() => this.#listen(channel, callback))
+  async listen(
+    channel: string,
+    callback: (payload: string) => void,
+    tx?: Transaction,
+  ) {
+    return this._runExclusiveListen(() => this.#listen(channel, callback, tx))
   }
 
-  async #listen(channel: string, callback: (payload: string) => void) {
+  async #listen(
+    channel: string,
+    callback: (payload: string) => void,
+    tx?: Transaction,
+  ) {
     const pgChannel = toPostgresName(channel)
+    const pg = tx ?? this
     if (!this.#notifyListeners.has(pgChannel)) {
       this.#notifyListeners.set(pgChannel, new Set())
     }
     this.#notifyListeners.get(pgChannel)!.add(callback)
     try {
-      await this.exec(`LISTEN ${channel}`)
+      await pg.exec(`LISTEN ${channel}`)
     } catch (e) {
       this.#notifyListeners.get(pgChannel)!.delete(callback)
       if (this.#notifyListeners.get(pgChannel)?.size === 0) {
@@ -747,8 +894,8 @@ export class PGlite
       }
       throw e
     }
-    return async () => {
-      await this.unlisten(pgChannel, callback)
+    return async (tx?: Transaction) => {
+      await this.unlisten(pgChannel, callback, tx)
     }
   }
 
@@ -757,14 +904,23 @@ export class PGlite
    * @param channel The channel to stop listening on
    * @param callback The callback to remove
    */
-  async unlisten(channel: string, callback?: (payload: string) => void) {
-    return this._runExclusiveListen(() => this.#unlisten(channel, callback))
+  async unlisten(
+    channel: string,
+    callback?: (payload: string) => void,
+    tx?: Transaction,
+  ) {
+    return this._runExclusiveListen(() => this.#unlisten(channel, callback, tx))
   }
 
-  async #unlisten(channel: string, callback?: (payload: string) => void) {
+  async #unlisten(
+    channel: string,
+    callback?: (payload: string) => void,
+    tx?: Transaction,
+  ) {
     const pgChannel = toPostgresName(channel)
+    const pg = tx ?? this
     const cleanUp = async () => {
-      await this.exec(`UNLISTEN ${channel}`)
+      await pg.exec(`UNLISTEN ${channel}`)
       // While that query was running, another query might have subscribed
       // so we need to check again
       if (this.#notifyListeners.get(pgChannel)?.size === 0) {
@@ -803,13 +959,14 @@ export class PGlite
   }
 
   /**
-   * Dump the PGDATA dir from the filesystem to a gziped tarball.
+   * Dump the PGDATA dir from the filesystem to a gzipped tarball.
    * @param compression The compression options to use - 'gzip', 'auto', 'none'
    * @returns The tarball as a File object where available, and fallback to a Blob
    */
   async dumpDataDir(
     compression?: DumpTarCompressionOptions,
   ): Promise<File | Blob> {
+    await this._checkReady()
     const dbname = this.dataDir?.split('/').pop() ?? 'pgdata'
     return this.fs!.dumpTar(dbname, compression)
   }
@@ -829,7 +986,8 @@ export class PGlite
    * @returns The result of the function
    */
   _runExclusiveTransaction<T>(fn: () => Promise<T>): Promise<T> {
-    return this.#transactionMutex.runExclusive(fn)
+    const x = this.#transactionMutex.runExclusive(fn)
+    return x
   }
 
   async clone(): Promise<PGliteInterface> {

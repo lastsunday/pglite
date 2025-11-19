@@ -23,7 +23,10 @@ import { serialize as serializeProtocol } from '@electric-sql/pg-protocol'
 import {
   RowDescriptionMessage,
   ParameterDescriptionMessage,
+  DatabaseError,
+  BackendMessage,
 } from '@electric-sql/pg-protocol/messages'
+import { makePGliteError } from './errors.js'
 
 export abstract class BasePGlite
   implements Pick<PGliteInterface, 'query' | 'sql' | 'exec' | 'transaction'>
@@ -49,6 +52,16 @@ export abstract class BasePGlite
     message: Uint8Array,
     { syncToFs, onNotice }: ExecProtocolOptions,
   ): Promise<ExecProtocolResult>
+
+  /**
+   * Execute a postgres wire protocol message
+   * @param message The postgres wire protocol message to execute
+   * @returns The parsed results of the query
+   */
+  abstract execProtocolStream(
+    message: Uint8Array,
+    { syncToFs, onNotice }: ExecProtocolOptions,
+  ): Promise<BackendMessage[]>
 
   /**
    * Execute a postgres wire protocol message directly without wrapping the response.
@@ -92,13 +105,22 @@ export abstract class BasePGlite
   abstract _runExclusiveQuery<T>(fn: () => Promise<T>): Promise<T>
   abstract _runExclusiveTransaction<T>(fn: () => Promise<T>): Promise<T>
 
+  /**
+   * Listen for notifications on a channel
+   */
+  abstract listen(
+    channel: string,
+    callback: (payload: string) => void,
+    tx?: Transaction,
+  ): Promise<(tx?: Transaction) => Promise<void>>
+
   // # Concrete implementations:
 
   /**
    * Initialize the array types
    * The oid if the type of an element and the typarray is the oid of the type of the
    * array.
-   * We extract these from the databaes then create the serializers/parsers for
+   * We extract these from the database then create the serializers/parsers for
    * each type.
    * This should be called at the end of #init() in the implementing class.
    */
@@ -126,8 +148,11 @@ export abstract class BasePGlite
   async #execProtocolNoSync(
     message: Uint8Array,
     options: ExecProtocolOptions = {},
-  ): Promise<ExecProtocolResult> {
-    return await this.execProtocol(message, { ...options, syncToFs: false })
+  ): Promise<BackendMessage[]> {
+    return await this.execProtocolStream(message, {
+      ...options,
+      syncToFs: false,
+    })
   }
 
   /**
@@ -217,21 +242,19 @@ export abstract class BasePGlite
       this.#log('runQuery', query, params, options)
       await this._handleBlob(options?.blob)
 
-      let results
+      let results = []
 
       try {
-        const { messages: parseResults } = await this.#execProtocolNoSync(
+        const parseResults = await this.#execProtocolNoSync(
           serializeProtocol.parse({ text: query, types: options?.paramTypes }),
           options,
         )
 
         const dataTypeIDs = parseDescribeStatementResults(
-          (
-            await this.#execProtocolNoSync(
-              serializeProtocol.describe({ type: 'S' }),
-              options,
-            )
-          ).messages,
+          await this.#execProtocolNoSync(
+            serializeProtocol.describe({ type: 'S' }),
+            options,
+          ),
         )
 
         const values = params.map((param, i) => {
@@ -249,29 +272,34 @@ export abstract class BasePGlite
 
         results = [
           ...parseResults,
-          ...(
-            await this.#execProtocolNoSync(
-              serializeProtocol.bind({
-                values,
-              }),
-              options,
-            )
-          ).messages,
-          ...(
-            await this.#execProtocolNoSync(
-              serializeProtocol.describe({ type: 'P' }),
-              options,
-            )
-          ).messages,
-          ...(
-            await this.#execProtocolNoSync(
-              serializeProtocol.execute({}),
-              options,
-            )
-          ).messages,
+          ...(await this.#execProtocolNoSync(
+            serializeProtocol.bind({
+              values,
+            }),
+            options,
+          )),
+          ...(await this.#execProtocolNoSync(
+            serializeProtocol.describe({ type: 'P' }),
+            options,
+          )),
+          ...(await this.#execProtocolNoSync(
+            serializeProtocol.execute({}),
+            options,
+          )),
         ]
+      } catch (e) {
+        if (e instanceof DatabaseError) {
+          const pgError = makePGliteError({ e, options, params, query })
+          throw pgError
+        }
+        throw e
       } finally {
-        await this.#execProtocolNoSync(serializeProtocol.sync(), options)
+        results.push(
+          ...(await this.#execProtocolNoSync(
+            serializeProtocol.sync(),
+            options,
+          )),
+        )
       }
 
       await this._cleanupBlob()
@@ -298,16 +326,30 @@ export abstract class BasePGlite
       // No params so we can just send the query
       this.#log('runExec', query, options)
       await this._handleBlob(options?.blob)
-      let results
+      let results = []
       try {
-        results = (
-          await this.#execProtocolNoSync(
-            serializeProtocol.query(query),
+        results = await this.#execProtocolNoSync(
+          serializeProtocol.query(query),
+          options,
+        )
+      } catch (e) {
+        if (e instanceof DatabaseError) {
+          const pgError = makePGliteError({
+            e,
             options,
-          )
-        ).messages
+            params: undefined,
+            query,
+          })
+          throw pgError
+        }
+        throw e
       } finally {
-        await this.#execProtocolNoSync(serializeProtocol.sync(), options)
+        results.push(
+          ...(await this.#execProtocolNoSync(
+            serializeProtocol.sync(),
+            options,
+          )),
+        )
       }
       this._cleanupBlob()
       if (!this.#inTransaction) {
@@ -332,41 +374,56 @@ export abstract class BasePGlite
     query: string,
     options?: QueryOptions,
   ): Promise<DescribeQueryResult> {
+    let messages = []
     try {
       await this.#execProtocolNoSync(
         serializeProtocol.parse({ text: query, types: options?.paramTypes }),
         options,
       )
 
-      const describeResults = await this.#execProtocolNoSync(
+      messages = await this.#execProtocolNoSync(
         serializeProtocol.describe({ type: 'S' }),
         options,
       )
-      const paramDescription = describeResults.messages.find(
-        (msg): msg is ParameterDescriptionMessage =>
-          msg.name === 'parameterDescription',
-      )
-      const resultDescription = describeResults.messages.find(
-        (msg): msg is RowDescriptionMessage => msg.name === 'rowDescription',
-      )
-
-      const queryParams =
-        paramDescription?.dataTypeIDs.map((dataTypeID) => ({
-          dataTypeID,
-          serializer: this.serializers[dataTypeID],
-        })) ?? []
-
-      const resultFields =
-        resultDescription?.fields.map((field) => ({
-          name: field.name,
-          dataTypeID: field.dataTypeID,
-          parser: this.parsers[field.dataTypeID],
-        })) ?? []
-
-      return { queryParams, resultFields }
+    } catch (e) {
+      if (e instanceof DatabaseError) {
+        const pgError = makePGliteError({
+          e,
+          options,
+          params: undefined,
+          query,
+        })
+        throw pgError
+      }
+      throw e
     } finally {
-      await this.#execProtocolNoSync(serializeProtocol.sync(), options)
+      messages.push(
+        ...(await this.#execProtocolNoSync(serializeProtocol.sync(), options)),
+      )
     }
+
+    const paramDescription = messages.find(
+      (msg): msg is ParameterDescriptionMessage =>
+        msg.name === 'parameterDescription',
+    )
+    const resultDescription = messages.find(
+      (msg): msg is RowDescriptionMessage => msg.name === 'rowDescription',
+    )
+
+    const queryParams =
+      paramDescription?.dataTypeIDs.map((dataTypeID) => ({
+        dataTypeID,
+        serializer: this.serializers[dataTypeID],
+      })) ?? []
+
+    const resultFields =
+      resultDescription?.fields.map((field) => ({
+        name: field.name,
+        dataTypeID: field.dataTypeID,
+        parser: this.parsers[field.dataTypeID],
+      })) ?? []
+
+    return { queryParams, resultFields }
   }
 
   /**
@@ -420,6 +477,13 @@ export abstract class BasePGlite
           // transaction
           await this.#runExec('ROLLBACK')
           closed = true
+        },
+        listen: async (
+          channel: string,
+          callback: (payload: string) => void,
+        ) => {
+          checkClosed()
+          return await this.listen(channel, callback, tx)
         },
         get closed() {
           return closed

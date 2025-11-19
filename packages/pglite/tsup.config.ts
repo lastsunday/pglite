@@ -24,6 +24,9 @@ const entryPoints = [
   'src/templating.ts',
   'src/live/index.ts',
   'src/vector/index.ts',
+  'src/pg_ivm/index.ts',
+  'src/pgtap/index.ts',
+  'src/pg_uuidv7/index.ts',
   'src/worker/index.ts',
 ]
 
@@ -34,6 +37,8 @@ for (const file of contribFiles) {
     entryPoints.push(`src/contrib/${file}`)
   }
 }
+
+const minify = process.env.DEBUG === 'true' ? false : true
 
 export default defineConfig([
   {
@@ -46,7 +51,7 @@ export default defineConfig([
     clean: true,
     external: ['../release/pglite.js', '../release/pglite.cjs'],
     esbuildPlugins: [replaceAssertPlugin],
-    minify: true,
+    minify: minify,
     shims: true, // Convert import.meta.url to a shim for CJS
     format: ['esm', 'cjs'],
   },
@@ -54,7 +59,7 @@ export default defineConfig([
     // Convert the Emscripten ESM bundle to a CJS bundle
     entry: ['release/pglite.js'],
     format: ['cjs'],
-    minify: true,
+    minify: minify,
     shims: true, // Convert import.meta.url to a shim for CJS
     keepNames: true,
   },

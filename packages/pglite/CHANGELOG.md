@@ -1,16 +1,106 @@
 # @electric-sql/pglite
 
-## 0.3.0-next.1
+## 0.3.14
 
 ### Patch Changes
 
-- 0033bc7: Fix a race condition in live query unsubscription that could result in live queries failing to update.
+- 8785034: Added pg_uuidv7 extension.
+- 90cfee8: live extension: use schema.oid + table.oid in trigger identifiers
 
-## 0.3.0-next.0
+## 0.3.13
+
+### Patch Changes
+
+- ad3d0d8: Updated pg_dump to use callback data exchange; built pg_dump with emscripten
+
+## 0.3.12
+
+### Patch Changes
+
+- ce0e74e: Added pgTAP extension.
+
+## 0.3.11
+
+### Patch Changes
+
+- 9a104b9: Added dict_int, dict_xsyn, file_fdw, intarray, pageinspect, pg_buffercache, pg_freespacemap, pg_surgery, pg_visibility, pg_walinspect, unaccent contrib extensions
+
+## 0.3.10
+
+### Patch Changes
+
+- ad765ed: initdb calls system to query the server configs. avoid that by hardcoding a return value of 123
+
+## 0.3.9
+
+### Patch Changes
+
+- e40ccad: Upgrade emsdk
+
+## 0.3.8
+
+### Patch Changes
+
+- f12a582: Ensure MessageContext and its children are actually cleared between queries
+
+## 0.3.7
+
+### Patch Changes
+
+- 0936962: nested exception bugfix; wasm runtime exception fix
+
+## 0.3.6
+
+### Patch Changes
+
+- 6898469: PostgreSQL 17.5
+- 469be18: bug fix in packaging the distribution
+- 64e33c7: bug fixes
+
+## 0.3.5
+
+### Patch Changes
+
+- 6653899: fix: pglite worker dumpDataDir not using compression parameter
+- 5f007fc: fix MERGE affected rows return count
+
+## 0.3.4
+
+### Patch Changes
+
+- 1fcaa3e: fix race condition in live query unsubscribe
+- 38a55d0: fix cjs/esm misconfigurations
+- aac7003: remove double wasm instantiation when providing a wasm module'
+- 8ca254d: expose listen function in transaction object
+
+## 0.3.3
+
+### Patch Changes
+
+- ea2c7c7: pg_ivm extension
+
+## 0.3.2
+
+### Patch Changes
+
+- e2c654b: automatic fallback from `cma` data transfer container to `file` for large queries, and fix errors that could result in a "memory access out of bounds" error.
+
+## 0.3.1
+
+### Patch Changes
+
+- 713364e: Fix a bug in the live plugin that could result in an error when unsubscribing from a live query
+
+## 0.3.0
 
 ### Minor Changes
 
 - 97e52f7: upgrade to postgresql 17.4
+
+### Patch Changes
+
+- 4356024: bug fix live plugin when dealing with case sensitive table names
+- 0033bc7: Fix a race condition in live query unsubscription that could result in live queries failing to update.
 
 ## 0.2.17
 

@@ -6,7 +6,12 @@
 const CONFIGURATIONS = new Map(
   [
     {
-      label: 'PGlite Memory',
+      label: 'PGlite Memory<br> (CMA Transport <em>default</em>)',
+      db: 'pglite',
+      dataDir: '',
+    },
+    {
+      label: 'PGlite Memory<br> (File Transport)',
       db: 'pglite',
       dataDir: '',
     },
@@ -16,7 +21,7 @@ const CONFIGURATIONS = new Map(
       dataDir: 'idb://benchmark-rtt',
     },
     {
-      label: 'PGlite IDB<br> <i>relaxed durability</i>',
+      label: 'PGlite IDB (CMA) <br> <i>relaxed durability</i>',
       db: 'pglite',
       dataDir: 'idb://benchmark-rtt-rd',
       options: { relaxedDurability: true },

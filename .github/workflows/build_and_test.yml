@@ -21,7 +21,7 @@ on:
 jobs:
   stylecheck:
     name: Stylecheck
-    runs-on: ubuntu-22.04
+    runs-on: blacksmith-4vcpu-ubuntu-2204
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -36,14 +36,15 @@ jobs:
 
   build-all:
     name: Install, build all and test as described in README
-    runs-on: ubuntu-22.04
+    runs-on: blacksmith-32vcpu-ubuntu-2204
     env:
       BUILD_CONFIG_FILE: postgres-pglite/.buildconfig
+      TZ: UTC
 
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: true
+          submodules: recursive
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -53,38 +54,42 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: pnpm install
 
-      - name: Build
+      - name: Build all
         working-directory: ${{ github.workspace }}
         env:
           PGSRC: ${{ github.workspace }}/postgres-pglite
         run: |
           pnpm build:all
 
-      - name: Build packages
-        run: pnpm --filter "pglite^..." build
-      - name: Typecheck packages
-        run: pnpm --filter "pglite^..." typecheck
-      - name: Test packages
-        run: pnpm --filter "pglite^..." test
+      - name: Typecheck pglite
+        working-directory: ${{ github.workspace }}/packages/pglite
+        run: pnpm typecheck
+      - name: Test pglite
+        working-directory: ${{ github.workspace }}/packages/pglite
+        run: pnpm test
 
       - name: Upload PGlite Interim to Github artifacts
         id: upload-pglite-interim-build-files
         uses: actions/upload-artifact@v4
         with:
-          name: pglite-interim-build-files
+          name: pglite-interim-build-files-node-v20.x
           path: ./packages/pglite/release/**
           retention-days: 60
-      - name: Upload PGlite tools to Gihub artifacts
-        id: upload-pglite-tools-dist-files
+
+      - name: Upload pglite-tools build artifacts to Github artifacts
+        id: upload-pglite-tools-release-files
         uses: actions/upload-artifact@v4
         with:
-          name: pglite-tools-dist-files
-          path: ./packages/pglite-tools/dist/**
+          name: pglite-tools-release-files-node-v20.x
+          path: ./packages/pglite-tools/release/**
           retention-days: 60
 
   build-and-test-pglite:
-    name: Build and Test PGLite
-    runs-on: ubuntu-22.04
+    name: Build and Test packages/pglite
+    runs-on: blacksmith-32vcpu-ubuntu-2204
+    strategy:
+      matrix:
+        node: [20.x, 21.x, 22.x, 23.x, 24.x]    
     defaults:
       run:
         working-directory: ./packages/pglite
@@ -94,7 +99,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           cache: pnpm
 
       - uses: denoland/setup-deno@v1
@@ -104,8 +109,14 @@ jobs:
       - name: Download PGlite WASM build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: pglite-interim-build-files
+          name: pglite-interim-build-files-node-v20.x
           path: ./packages/pglite/release
+
+      - name: Download pglite-tools WASM build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: pglite-tools-release-files-node-v20.x
+          path: ./packages/pglite-tools/release
 
       - name: Install dependencies
         run: |
@@ -121,9 +132,6 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Test
-        run: pnpm test
-
       - name: Test web integrations
         # retry on failure as web tests can be flaky
         run: pnpm test:web || pnpm test:web || pnpm test:web
@@ -138,14 +146,14 @@ jobs:
         id: upload-pglite-dist
         uses: actions/upload-artifact@v4
         with:
-          name: pglite-dist
+          name: pglite-dist-node-v${{ matrix.node }}
           path: ./packages/pglite/dist/*
 
       - name: Upload PGlite package artifact
         id: upload-pglite-package
         uses: actions/upload-artifact@v4
         with:
-          name: pglite-package
+          name: pglite-package-node-v${{ matrix.node }}
           path: ./packages/pglite/electric-sql-pglite-*.tgz
           retention-days: 60
 
@@ -156,7 +164,7 @@ jobs:
         with:
           issue-number: ${{ github.event.pull_request.number }}
           comment-author: 'github-actions[bot]'
-          body-includes: Built bundles
+          body-includes: '- PGlite:'
 
       - name: Create or update build outputs comment
         uses: peter-evans/create-or-update-comment@v4
@@ -171,24 +179,36 @@ jobs:
 
   build-and-test-pglite-dependents:
     name: Build and Test packages dependent on PGlite
-    runs-on: ubuntu-22.04
+    runs-on: blacksmith-32vcpu-ubuntu-2204
+    strategy:
+      matrix:
+        node: [20.x, 21.x, 22.x, 23.x, 24.x]    
     needs: [build-and-test-pglite]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           cache: pnpm
 
       - name: Download PGlite build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: pglite-dist
+          name: pglite-dist-node-v${{ matrix.node }}
           path: ./packages/pglite/dist/
 
+      - name: Download pglite-tools WASM build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: pglite-tools-release-files-node-v20.x
+          path: ./packages/pglite-tools/release/
+      
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build pg-protocol
+        run: pnpm --filter "@electric-sql/pg-protocol" build
 
       - name: Build packages
         run: pnpm --filter="...^pglite" build
@@ -199,9 +219,16 @@ jobs:
       - name: Test packages
         run: pnpm --filter="...^pglite" test
 
+      - name: Upload pglite-tools distribution artifact
+        id: upload-pglite-tools-dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: pglite-tools-dist-node-v${{ matrix.node }}
+          path: ./packages/pglite-tools/dist/*        
+
   publish-website-with-demos:
     name: Publish website with demos
-    runs-on: ubuntu-22.04
+    runs-on: blacksmith-4vcpu-ubuntu-2204
     needs: [build-and-test-pglite, build-and-test-pglite-dependents]
     steps:
       - name: Checkout
@@ -217,13 +244,19 @@ jobs:
       - name: Download PGlite WASM build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: pglite-interim-build-files
+          name: pglite-interim-build-files-node-v20.x
           path: ./packages/pglite/release
+
+      - name: Download pglite-tools WASM build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: pglite-tools-release-files-node-v20.x
+          path: ./packages/pglite-tools/release          
 
       - name: Download PGlite build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: pglite-dist
+          name: pglite-dist-node-v20.x
           path: ./packages/pglite/dist/
 
       - name: Install dependencies
@@ -235,13 +268,13 @@ jobs:
       - name: Download PGlite web build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: pglite-interim-build-files
+          name: pglite-interim-build-files-node-v20.x
           path: /tmp/web
 
-      - name: Download PGlite tools build artifacts
+      - name: Download pglite-tools dist artifacts to tmp
         uses: actions/download-artifact@v4
         with:
-          name: pglite-tools-dist-files
+          name: pglite-tools-dist-node-v20.x
           path: /tmp/pglite-tools
 
       - name: Build demo site
@@ -311,7 +344,7 @@ jobs:
       issues: write # to post issue comments (changesets/action)
       pull-requests: write # to create pull request (changesets/action)
     name: Make a PR or publish
-    runs-on: ubuntu-22.04
+    runs-on: blacksmith-2vcpu-ubuntu-2204
     needs: [build-all]
     steps:
       - uses: actions/checkout@v4
@@ -324,8 +357,15 @@ jobs:
       - name: Download PGlite WASM build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: pglite-interim-build-files
+          name: pglite-interim-build-files-node-v20.x
           path: ./packages/pglite/release
+
+      - name: Download pglite-tools build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: pglite-tools-release-files-node-v20.x
+          path: ./packages/pglite-tools/release/
+
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter "./packages/**" build
       - name: Create Release Pull Request or Publish

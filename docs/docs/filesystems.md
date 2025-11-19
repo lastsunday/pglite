@@ -8,7 +8,7 @@ We would recommend using the IndexedDB VFS in the browser at the current time as
 
 ## In-memory FS
 
-The in-memory FS is the default when starting PGlite, and it is available on all platforms. All files are kept in memory and there is no persistance, other than calling [`pg.dumpDataDir()`](./api.md#dumpdatadir) and then using the [`loadDataDir`](./api.md#options) option at start.
+The in-memory FS is the default when starting PGlite, and it is available on all platforms. All files are kept in memory and there is no persistence, other than calling [`pg.dumpDataDir()`](./api.md#dumpdatadir) and then using the [`loadDataDir`](./api.md#options) option at start.
 
 To use the in-memory FS you can use one of these methods:
 
@@ -30,9 +30,9 @@ To use the in-memory FS you can use one of these methods:
 
 ### Platform Support
 
-| Node | Bun | Chrome | Safari | Firefox |
-| ---- | --- | ------ | ------ | ------- |
-| ✓    | ✓   | ✓      | ✓      | ✓       |
+| Node | Bun | Deno | Chrome | Safari | Firefox |
+| ---- | --- | ---- | ------ | ------ | ------- |
+| ✓    | ✓   | ✓    | ✓      | ✓      | ✓       |
 
 ## Node FS
 
@@ -54,9 +54,9 @@ To use the Node FS you can use one of these methods:
 
 #### Platform Support
 
-| Node | Bun | Chrome | Safari | Firefox |
-| ---- | --- | ------ | ------ | ------- |
-| ✓    | ✓   |        |        |         |
+| Node | Bun | Deno | Chrome | Safari | Firefox |
+| ---- | --- | ---- | ------ | ------ | ------- |
+| ✓    | ✓   | ✓    |        |        |         |
 
 ## IndexedDB FS
 
@@ -80,9 +80,9 @@ The IndexedDB filesystem works at the file level, storing whole files (Postgres 
 
 ### Platform Support
 
-| Node | Bun | Chrome | Safari | Firefox |
-| ---- | --- | ------ | ------ | ------- |
-|      |     | ✓      | ✓      | ✓       |
+| Node | Bun | Deno | Chrome | Safari | Firefox |
+| ---- | --- | ---- | ------ | ------ | ------- |
+|      |     |      | ✓      | ✓      | ✓       |
 
 ## OPFS AHP FS
 
@@ -104,9 +104,9 @@ To use the OPFS AHP FS you can use one of these methods:
 
 ### Platform Support
 
-| Node | Bun | Chrome | Safari | Firefox |
-| ---- | --- | ------ | ------ | ------- |
-|      |     | ✓      |        | ✓       |
+| Node | Bun | Deno | Chrome | Safari | Firefox |
+| ---- | --- | ---- | ------ | ------ | ------- |
+|      |     |      | ✓      |        | ✓       |
 
 Unfortunately, Safari appears to have a limit of 252 open sync access handles, this prevents this VFS from working due to a standard Postgres install consisting of over 300 files.
 

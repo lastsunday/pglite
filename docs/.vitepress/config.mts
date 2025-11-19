@@ -89,7 +89,10 @@ export default defineConfig({
     sidebar: [
       {
         text: 'About',
-        items: [{ text: 'What is PGlite', link: '/docs/about' }],
+        items: [
+          { text: 'What is PGlite', link: '/docs/about' },
+          { text: 'Videos', link: '/docs/videos' },
+        ],
       },
       {
         text: 'Docs',
@@ -113,6 +116,18 @@ export default defineConfig({
           { text: 'REPL Component', link: '/docs/repl' },
           { text: 'ORMs & Query Builders', link: '/docs/orm-support' },
           { text: 'Sync using ElectricSQL', link: '/docs/sync' },
+          { text: 'PGlite Socket', link: '/docs/pglite-socket' },
+          {
+            text: 'PGlite tools',
+            link: '/pglite-tools',
+            base: '/docs',
+            collapsed: false,
+            items: [
+              { text: 'Package', link: '/pglite-tools' },
+              { text: 'pgdump', link: '/pglite-tools#pgDump' },
+            ],
+          },
+          { text: 'Upgrade v0.2.x -> v0.3.x', link: '/docs/upgrade' },
         ],
       },
       {
@@ -127,6 +142,7 @@ export default defineConfig({
         items: [
           { text: 'Examples', link: '/examples.md' },
           { text: 'Benchmarks', link: '/benchmarks.md' },
+          { text: 'Debugging', link: '/debugging.md' },
         ],
       },
     ],
